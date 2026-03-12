@@ -1,0 +1,28 @@
+## Node JS
+# Installer NVM (gestionnaire de versions Node)
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
+
+# Recharger le terminal
+source ~/.bashrc
+
+# Installer Node.js
+nvm install --lts
+
+# Vérifier
+node -v
+npm -v
+
+
+## Angular 
+# Installer Angular CLI globalement
+npm install -g @angular/cli
+
+# Vérifier
+ng version
+
+sudo docker exec -it sqlserver /opt/mssql-tools18/bin/sqlcmd -S localhost -U SA -P "Sqlserver1!" -No
+
+pkill -f "node server.js" && sleep 2 && pkill -f "ng serve" && sleep 2
+
+ALTER LOGIN SA WITH PASSWORD = 'Sqlserver1!';
+GO
