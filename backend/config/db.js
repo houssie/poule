@@ -5,7 +5,7 @@ const dbConfig = {
     password: 'Sqlserver1!',
     server: 'localhost',
     port: 1433,
-    database: 'poulet_db',
+    database: 'poulet',
     options: {
         encrypt: false,
         trustServerCertificate: true

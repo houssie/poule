@@ -1,10 +1,10 @@
-IF NOT EXISTS (SELECT name FROM sys.databases WHERE name = 'poulet_db')
+IF NOT EXISTS (SELECT name FROM sys.databases WHERE name = 'poulet')
 BEGIN
-    CREATE DATABASE poulet_db;
+    CREATE DATABASE poulet;
 END
 GO
 
-USE poulet_db;
+USE poulet;
 GO
 
 -- ============================================================
@@ -197,5 +197,5 @@ INSERT INTO mortalite (lot_id, date_mortalite, nombre, taux_mort_male, taux_mort
 VALUES (@lot1_id, '2026-02-01', 15, 40, 60);
 GO
 
-PRINT 'Base de données poulet_db initialisée avec succès !';
+PRINT 'Base de données poulet initialisée avec succès !';
 GO

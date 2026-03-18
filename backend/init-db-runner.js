@@ -20,7 +20,7 @@ const masterConfig = {
 
 const dbConfig = {
     ...masterConfig,
-    database: 'poulet_db'
+    database: 'poulet'
 };
 
 async function initDB() {
@@ -32,17 +32,17 @@ async function initDB() {
 
         // Create database if not exists
         await pool.request().query(`
-            IF NOT EXISTS (SELECT name FROM sys.databases WHERE name = 'poulet_db')
+            IF NOT EXISTS (SELECT name FROM sys.databases WHERE name = 'poulet')
             BEGIN
-                CREATE DATABASE poulet_db;
+                CREATE DATABASE poulet;
             END
         `);
-        console.log('Base de données poulet_db vérifiée/créée');
+        console.log('Base de données poulet vérifiée/créée');
         await pool.close();
 
-        // Connect to poulet_db
+        // Connect to poulet
         pool = await sql.connect(dbConfig);
-        console.log('Connecté à poulet_db');
+        console.log('Connecté à poulet');
 
         // Read and execute SQL file
         const sqlFile = fs.readFileSync(path.join(__dirname, 'init-db.sql'), 'utf8');
@@ -56,7 +56,7 @@ async function initDB() {
                     await pool.request().query(batch);
                 } catch (err) {
                     // Skip database creation errors (already handled above)
-                    if (!err.message.includes('poulet_db')) {
+                    if (!err.message.includes('poulet')) {
                         console.warn('Warning batch:', err.message.substring(0, 100));
                     }
                 }
