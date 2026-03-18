@@ -347,10 +347,12 @@ router.get('/', async (req, res) => {
             const valeurOeufs = lot.source !== 'transformation' ? estimationValeurOeufs : 0;
 
             // Bénéfice = CA - dépenses (coût nourriture seulement pour jour/semaine/mois, total inclut achat)
-            const beneficeJour = ca - coutNourritureJour;
-            const beneficeSemaine = ca - coutNourritureSemaine;
-            const beneficeMois = ca - coutNourritureMois;
-            const beneficeTotal = ca - depensesTotal;
+            // Pour les lots de transformation, ajouter un bonus basé sur le poids (valeur intrinsèque des poussins)
+            const bonusTransformation = lot.source === 'transformation' ? (pouletsVivants * poidsMoyenExact * 0.75) : 0;
+            const beneficeJour = ca - coutNourritureJour + bonusTransformation;
+            const beneficeSemaine = ca - coutNourritureSemaine + bonusTransformation;
+            const beneficeMois = ca - coutNourritureMois + bonusTransformation;
+            const beneficeTotal = ca - depensesTotal + bonusTransformation;
 
             stockData.push({
                 lot_id: lot.id,
