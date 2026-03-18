@@ -1,6 +1,9 @@
 export interface Race {
   id: number;
   nom: string;
+  taux_perte_oeufs?: number;
+  ratio_male_femelle?: number;
+  capacite_ponte?: number;
 }
 
 export interface ConfigPoids {
@@ -17,10 +20,11 @@ export interface ConfigPrix {
   id: number;
   race_id: number;
   race_nom: string;
-  prix_achat_gramme: number;
+  prix_achat_tete: number;
   prix_vente_gramme: number;
   prix_nourriture_gramme: number;
   prix_oeuf: number;
+  nb_jour_eclosion?: number;
 }
 
 export interface Lot {
@@ -33,6 +37,9 @@ export interface Lot {
   age_entree_semaine: number;
   poids_initial: number;
   source: string;
+  sexe?: string;
+  nombre_males?: number;
+  nombre_femelles?: number;
 }
 
 export interface Mortalite {
@@ -41,6 +48,8 @@ export interface Mortalite {
   lot_nom: string;
   date_mortalite: string;
   nombre: number;
+  taux_mort_male?: number;
+  taux_mort_female?: number;
 }
 
 export interface Oeuf {
@@ -66,6 +75,7 @@ export interface Transformation {
   race_nom: string;
   oeufs_transformes: number;
   nouveaux_poussins: number;
+  oeufs_pourris?: number;
   lot_id: number;
   lot_nom: string;
 }
@@ -80,8 +90,8 @@ export interface StockItem {
   poulets_vivants: number;
   total_morts: number;
   stock_oeufs: number;
-  age_entree: string;
-  semaine_actuelle: string;
+  age_entree: number;
+  semaine_actuelle: number;
   poids_initial: number;
   poids_moyen: number;
   nourriture_jour_g: number;
@@ -108,6 +118,13 @@ export interface StockItem {
   benefice_total: number;
   estimation_valeur_poulet: number;
   estimation_valeur_oeufs: number;
+  estimation_valeur_oeufs_pourris?: number;
+  benefice_poulets: number;
+  benefice_oeufs: number;
+  sexe?: string;
+  oeufs_pourris?: number;
+  nombre_males?: number;
+  nombre_femelles?: number;
 }
 
 export interface PoidsPouletResult {

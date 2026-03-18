@@ -15,7 +15,10 @@ export class MortaliteComponent implements OnInit {
   mortaliteList: Mortalite[] = [];
   lots: Lot[] = [];
   showForm = false;
-  form: any = {};
+  form: any = {
+    taux_mort_male: 50,
+    taux_mort_female: 50
+  };
   editing: number | null = null;
   editForm: any = {};
 
@@ -34,12 +37,25 @@ export class MortaliteComponent implements OnInit {
     this.api.getMortalite().subscribe(data => this.mortaliteList = data);
   }
 
+  getLotName(lotId: number): string {
+    const lot = this.lots.find(l => l.id === lotId);
+    return lot ? lot.nom : `Lot ${lotId}`;
+  }
+
   add(): void {
+    if (!this.form.lot_id || !this.form.date_mortalite || !this.form.nombre) {
+      this.msg.show('Tous les champs sont requis', 'error');
+      return;
+    }
+
     const data = { ...this.form };
     this.api.addMortalite(data).subscribe({
       next: () => {
-        this.msg.show('Mortalité enregistrée');
-        this.form = {};
+        this.msg.show('Mortalité enregistrée avec succès', 'success');
+        this.form = {
+          taux_mort_male: 50,
+          taux_mort_female: 50
+        };
         this.showForm = false;
         this.load();
       },
@@ -52,7 +68,9 @@ export class MortaliteComponent implements OnInit {
     this.editForm = {
       lot_id: m.lot_id,
       date_mortalite: m.date_mortalite.split('T')[0],
-      nombre: m.nombre
+      nombre: m.nombre,
+      taux_mort_male: m.taux_mort_male ?? 50,
+      taux_mort_female: m.taux_mort_female ?? 50
     };
   }
 
@@ -65,7 +83,7 @@ export class MortaliteComponent implements OnInit {
     const data = { ...this.editForm };
     this.api.updateMortalite(id, data).subscribe({
       next: () => {
-        this.msg.show('Mortalité modifiée avec succès');
+        this.msg.show('Mortalité modifiée avec succès', 'success');
         this.editing = null;
         this.load();
       },
@@ -76,7 +94,7 @@ export class MortaliteComponent implements OnInit {
   remove(id: number): void {
     if (confirm('Supprimer cette mortalité ?')) {
       this.api.deleteMortalite(id).subscribe(() => {
-        this.msg.show('Mortalité supprimée');
+        this.msg.show('Mortalité supprimée', 'success');
         this.load();
       });
     }

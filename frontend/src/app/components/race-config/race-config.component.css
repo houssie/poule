@@ -1,0 +1,28 @@
+/* Styles pour race-config */
+.fade-in {
+  animation: fadeIn 0.3s ease-in;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.list-group-item.active {
+  background-color: #007bff;
+  border-color: #007bff;
+}
+
+.empty-state {
+  color: #999;
+  font-size: 1.2rem;
+}
+
+.empty-state i {
+  font-size: 3rem;
+  color: #ddd;
+}

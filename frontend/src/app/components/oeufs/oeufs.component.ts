@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
 import { MessageService } from '../../services/message.service';
-import { Oeuf, StockOeuf, Race } from '../../models/models';
+import { Oeuf, StockOeuf, Race, ConfigPrix } from '../../models/models';
 
 @Component({
   selector: 'app-oeufs',
@@ -15,6 +15,7 @@ export class OeufsComponent implements OnInit {
   oeufsList: Oeuf[] = [];
   stockOeufs: StockOeuf[] = [];
   races: Race[] = [];
+  configPrixList: ConfigPrix[] = [];
   showForm = false;
   form: any = {};
   editing: number | null = null;
@@ -24,11 +25,16 @@ export class OeufsComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadRaces();
+    this.loadConfigPrix();
     this.load();
   }
 
   loadRaces(): void {
     this.api.getRaces().subscribe(data => this.races = data);
+  }
+
+  loadConfigPrix(): void {
+    this.api.getConfigPrix().subscribe(data => this.configPrixList = data);
   }
 
   load(): void {
@@ -82,5 +88,26 @@ export class OeufsComponent implements OnInit {
         this.load();
       });
     }
+  }
+
+  getTransformDate(dateReception: string, raceId: number): Date {
+    const config = this.configPrixList.find(c => c.race_id === raceId);
+    const nbJours = config?.nb_jour_eclosion || 30;
+    const date = new Date(dateReception);
+    date.setDate(date.getDate() + nbJours);
+    return date;
+  }
+
+  getNbJourEclosion(raceId: number): number {
+    const config = this.configPrixList.find(c => c.race_id === raceId);
+    return config?.nb_jour_eclosion || 30;
+  }
+
+  getJoursRestants(oeuf: Oeuf): number {
+    const dateTransf = this.getTransformDate(oeuf.date_reception, oeuf.race_id);
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    const diff = dateTransf.getTime() - now.getTime();
+    return Math.ceil(diff / (1000 * 60 * 60 * 24));
   }
 }

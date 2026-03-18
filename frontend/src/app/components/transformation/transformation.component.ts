@@ -36,8 +36,9 @@ export class TransformationComponent implements OnInit {
     const data = { ...this.form };
     this.api.addTransformation(data).subscribe({
       next: (res) => {
+        const lot = res.lots[0];
         this.msg.show(
-          `Transformation réussie ! Lot "${res.lot.nom}" créé avec ${res.lot.nombre} poussins`
+          `Transformation réussie ! Lot créé avec ${lot.nombre} poussins (♂: ${lot.nombre_males || 0}, ♀: ${lot.nombre_femelles || 0})`
         );
         this.form = {};
         this.showForm = false;
@@ -54,5 +55,22 @@ export class TransformationComponent implements OnInit {
         this.load();
       });
     }
+  }
+
+  getTotalOeufs(): number {
+    return this.transformationList.reduce((sum, t) => sum + (t.oeufs_transformes || 0), 0);
+  }
+
+  getTotalPoussins(): number {
+    return this.transformationList.reduce((sum, t) => sum + (t.nouveaux_poussins || 0), 0);
+  }
+
+  getTotalPourris(): number {
+    return this.transformationList.reduce((sum, t) => sum + ((t as any).oeufs_pourris || (t.oeufs_transformes - t.nouveaux_poussins) || 0), 0);
+  }
+
+  getTauxReussite(t: any): number {
+    if (!t.oeufs_transformes || t.oeufs_transformes === 0) return 0;
+    return (t.nouveaux_poussins / t.oeufs_transformes) * 100;
   }
 }

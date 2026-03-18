@@ -45,7 +45,7 @@ export class ConfigPrixComponent implements OnInit {
   edit(item: ConfigPrix): void {
     this.form = {
       race_id: item.race_id,
-      prix_achat_gramme: Number(item.prix_achat_gramme),
+      prix_achat_tete: Number(item.prix_achat_tete),
       prix_vente_gramme: Number(item.prix_vente_gramme),
       prix_nourriture_gramme: Number(item.prix_nourriture_gramme),
       prix_oeuf: Number(item.prix_oeuf)

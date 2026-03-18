@@ -60,6 +60,7 @@
             <tr>
               <th>Lot</th>
               <th>Race</th>
+              <th>Sexe</th>
               <th>Prix Achat</th>
               <th>Prix de Vente</th>
               <th>Nombre Poulet</th>
@@ -70,7 +71,8 @@
               <th>Prix Nourriture ({{ getPeriodeLabel() }})</th>
               <th>Dépenses ({{ getPeriodeLabel() }})</th>
               <th>Est. Prix Oeuf</th>
-              <th>Bénéfices ({{ getPeriodeLabel() }})</th>
+              <th>Est. Oeuf Pourri</th>
+              <th>Bénéfice ({{ getPeriodeLabel() }})</th>
             </tr>
           </thead>
           <tbody>
@@ -80,6 +82,16 @@
                 <br><small class="small-muted">{{ s.date_entree | date:'dd/MM/yy':'UTC' }}</small>
               </td>
               <td><span class="badge bg-primary">{{ s.race_nom }}</span></td>
+              <td>
+                <span *ngIf="(s.nombre_males || 0) > 0 || (s.nombre_femelles || 0) > 0">
+                  <span class="badge bg-info text-dark me-1">{{ s.nombre_femelles || 0 }} ♀</span>
+                  <span class="badge bg-info text-dark">{{ s.nombre_males || 0 }} ♂</span>
+                </span>
+                <span *ngIf="(s.nombre_males || 0) === 0 && (s.nombre_femelles || 0) === 0">
+                  <span class="badge bg-secondary" *ngIf="s.sexe">{{ s.sexe }}</span>
+                  <span *ngIf="!s.sexe" class="small-muted">-</span>
+                </span>
+              </td>
               <td class="text-warning">{{ s.prix_achat_lot | number:'1.0-2' }} Ar</td>
               <td class="text-success"><strong>{{ s.estimation_valeur_poulet | number:'1.0-2' }} Ar</strong></td>
               <td>{{ s.nombre_initial }} → <strong>{{ s.poulets_vivants }}</strong></td>
@@ -96,10 +108,11 @@
               <td class="text-danger">{{ getCoutNourriture(s) | number:'1.0-2' }} Ar</td>
               <td class="text-warning">{{ getDepenses(s) | number:'1.0-2' }} Ar</td>
               <td class="text-info">{{ s.estimation_valeur_oeufs | number:'1.0-2' }} Ar</td>
+              <td class="text-danger">{{ (s.estimation_valeur_oeufs_pourris || 0) | number:'1.0-2' }} Ar</td>
               <td [ngClass]="{'text-success': getBenefice(s) >= 0, 'text-danger': getBenefice(s) < 0}"><strong>{{ getBenefice(s) | number:'1.0-2' }} Ar</strong></td>
             </tr>
             <tr *ngIf="stockList.length === 0">
-              <td colspan="13" class="empty-state"><i class="bi bi-inbox"></i>Aucun lot pour cette date</td>
+              <td colspan="15" class="empty-state"><i class="bi bi-inbox"></i>Aucun lot pour cette date</td>
             </tr>
           </tbody>
         </table>

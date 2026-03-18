@@ -425,3 +425,24 @@ body {
 .card-header.header-warning { background: linear-gradient(135deg, #ba7a2f, #d69b55); color: #fff; }
 
 .small-muted { color: var(--c-text-muted); font-size: 0.82rem; }
+
+.table-scroll {
+  overflow-x: auto;
+  border: 1px solid #e5d8c4;
+  border-radius: 12px;
+}
+
+.stats-row .stats-card {
+  height: 100%;
+  transition: transform var(--transition), box-shadow var(--transition);
+}
+
+.stats-row .stats-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.progress {
+  background: #e9e1d4;
+  border-radius: 99px;
+}

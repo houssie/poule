@@ -43,20 +43,48 @@ router.get('/:id', async (req, res) => {
 // POST créer un nouveau lot
 router.post('/', async (req, res) => {
     try {
-        const { nom, date_entree, nombre, race_id, age_entree_semaine, source } = req.body;
+        const { nom, date_entree, nombre, race_id, age_entree_semaine, source, poids_initial, nombre_males, nombre_femelles, sexe } = req.body;
         const pool = await getPool();
 
-        // Récupérer le poids initial = somme cumulative de S0 à Sn
-        const poidsResult = await pool.request()
-            .input('race_id', sql.Int, race_id)
-            .input('semaine', sql.Int, age_entree_semaine || 0)
-            .query(`
-                SELECT ISNULL(SUM(poids_cumule), 0) as poids_total
-                FROM config_poids
-                WHERE race_id = @race_id AND semaine <= @semaine
-            `);
+        // Déterminer le poids initial
+        let poidsInit = poids_initial || 50;
+        if (!poids_initial) {
+            const poidsResult = await pool.request()
+                .input('race_id', sql.Int, race_id)
+                .input('semaine', sql.Int, age_entree_semaine || 0)
+                .query(`
+                    SELECT ISNULL(SUM(poids_cumule), 0) as poids_total
+                    FROM config_poids
+                    WHERE race_id = @race_id AND semaine <= @semaine
+                `);
+            poidsInit = poidsResult.recordset[0].poids_total;
+        }
 
-        const poids_initial = poidsResult.recordset[0].poids_total;
+        // Calculer automatiquement le split mâles/femelles
+        let finalNombreMales = nombre_males || 0;
+        let finalNombreFemelles = nombre_femelles || 0;
+        const effectiveSource = source || 'direct';
+
+        // Si source='direct' et pas de split fourni → 100% femelles par défaut
+        // Si source='transformation' et pas de split fourni → calculer selon race ratio
+        if (!nombre_males && !nombre_femelles) {
+            if (effectiveSource === 'direct') {
+                // Lots directs: 100% femelles
+                finalNombreMales = 0;
+                finalNombreFemelles = nombre;
+            } else if (effectiveSource === 'transformation') {
+                // Lots transformation: calculer selon race ratio
+                const raceResult = await pool.request()
+                    .input('race_id', sql.Int, race_id)
+                    .query(`SELECT ratio_male_femelle FROM race WHERE id = @race_id`);
+
+                if (raceResult.recordset.length > 0) {
+                    const ratioMale = raceResult.recordset[0].ratio_male_femelle || 50;
+                    finalNombreMales = Math.round(nombre * ratioMale / 100);
+                    finalNombreFemelles = nombre - finalNombreMales;
+                }
+            }
+        }
 
         const result = await pool.request()
             .input('nom', sql.NVarChar, nom)
@@ -64,12 +92,15 @@ router.post('/', async (req, res) => {
             .input('nombre', sql.Int, nombre)
             .input('race_id', sql.Int, race_id)
             .input('age_entree_semaine', sql.Int, age_entree_semaine || 0)
-            .input('poids_initial', sql.Decimal(10, 2), poids_initial)
-            .input('source', sql.NVarChar, source || 'direct')
+            .input('poids_initial', sql.Decimal(10, 2), poidsInit)
+            .input('source', sql.NVarChar, effectiveSource)
+            .input('nombre_males', sql.Int, finalNombreMales)
+            .input('nombre_femelles', sql.Int, finalNombreFemelles)
+            .input('sexe', sql.NVarChar, sexe || null)
             .query(`
-                INSERT INTO lot (nom, date_entree, nombre, race_id, age_entree_semaine, poids_initial, source)
+                INSERT INTO lot (nom, date_entree, nombre, race_id, age_entree_semaine, poids_initial, source, nombre_males, nombre_femelles, sexe)
                 OUTPUT INSERTED.*
-                VALUES (@nom, @date_entree, @nombre, @race_id, @age_entree_semaine, @poids_initial, @source)
+                VALUES (@nom, @date_entree, @nombre, @race_id, @age_entree_semaine, @poids_initial, @source, @nombre_males, @nombre_femelles, @sexe)
             `);
         res.status(201).json(result.recordset[0]);
     } catch (err) {
@@ -80,20 +111,48 @@ router.post('/', async (req, res) => {
 // PUT modifier un lot
 router.put('/:id', async (req, res) => {
     try {
-        const { nom, date_entree, nombre, race_id, age_entree_semaine } = req.body;
+        const { nom, date_entree, nombre, race_id, age_entree_semaine, poids_initial, nombre_males, nombre_femelles, sexe, source } = req.body;
         const pool = await getPool();
 
-        // Recalculer le poids initial = somme cumulative de S0 à Sn
-        const poidsResult = await pool.request()
-            .input('race_id', sql.Int, race_id)
-            .input('semaine', sql.Int, age_entree_semaine || 0)
-            .query(`
-                SELECT ISNULL(SUM(poids_cumule), 0) as poids_total
-                FROM config_poids
-                WHERE race_id = @race_id AND semaine <= @semaine
-            `);
+        // Déterminer le poids initial
+        let poidsInit = poids_initial || 50;
+        if (!poids_initial) {
+            const poidsResult = await pool.request()
+                .input('race_id', sql.Int, race_id)
+                .input('semaine', sql.Int, age_entree_semaine || 0)
+                .query(`
+                    SELECT ISNULL(SUM(poids_cumule), 0) as poids_total
+                    FROM config_poids
+                    WHERE race_id = @race_id AND semaine <= @semaine
+                `);
+            poidsInit = poidsResult.recordset[0].poids_total;
+        }
 
-        const poids_initial = poidsResult.recordset[0].poids_total;
+        // Calculer automatiquement le split mâles/femelles
+        let finalNombreMales = nombre_males || 0;
+        let finalNombreFemelles = nombre_femelles || 0;
+        const effectiveSource = source || 'direct';
+
+        // Si source='direct' et pas de split fourni → 100% femelles par défaut
+        // Si source='transformation' et pas de split fourni → calculer selon race ratio
+        if (!nombre_males && !nombre_femelles) {
+            if (effectiveSource === 'direct') {
+                // Lots directs: 100% femelles
+                finalNombreMales = 0;
+                finalNombreFemelles = nombre;
+            } else if (effectiveSource === 'transformation') {
+                // Lots transformation: calculer selon race ratio
+                const raceResult = await pool.request()
+                    .input('race_id', sql.Int, race_id)
+                    .query(`SELECT ratio_male_femelle FROM race WHERE id = @race_id`);
+
+                if (raceResult.recordset.length > 0) {
+                    const ratioMale = raceResult.recordset[0].ratio_male_femelle || 50;
+                    finalNombreMales = Math.round(nombre * ratioMale / 100);
+                    finalNombreFemelles = nombre - finalNombreMales;
+                }
+            }
+        }
 
         const result = await pool.request()
             .input('id', sql.Int, req.params.id)
@@ -102,12 +161,18 @@ router.put('/:id', async (req, res) => {
             .input('nombre', sql.Int, nombre)
             .input('race_id', sql.Int, race_id)
             .input('age_entree_semaine', sql.Int, age_entree_semaine || 0)
-            .input('poids_initial', sql.Decimal(10, 2), poids_initial)
+            .input('poids_initial', sql.Decimal(10, 2), poidsInit)
+            .input('source', sql.NVarChar, effectiveSource)
+            .input('nombre_males', sql.Int, finalNombreMales)
+            .input('nombre_femelles', sql.Int, finalNombreFemelles)
+            .input('sexe', sql.NVarChar, sexe || null)
             .query(`
                 UPDATE lot
                 SET nom = @nom, date_entree = @date_entree, nombre = @nombre,
                     race_id = @race_id, age_entree_semaine = @age_entree_semaine,
-                    poids_initial = @poids_initial
+                    poids_initial = @poids_initial, source = @source,
+                    nombre_males = @nombre_males,
+                    nombre_femelles = @nombre_femelles, sexe = @sexe
                 OUTPUT INSERTED.*
                 WHERE id = @id
             `);

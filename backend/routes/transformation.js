@@ -42,6 +42,29 @@ router.post('/', async (req, res) => {
             });
         }
 
+        // Récupérer capacite_ponte et vérifier la limite de viabilité
+        const raceCapaciteResult = await pool.request()
+            .input('race_id_cap', sql.Int, race_id)
+            .query('SELECT capacite_ponte FROM race WHERE id = @race_id_cap');
+
+        if (raceCapaciteResult.recordset.length > 0) {
+            const capacitePonte = raceCapaciteResult.recordset[0].capacite_ponte || 250;
+
+            // Récupérer le nombre total de femelles de cette race
+            const femellesResult = await pool.request()
+                .input('race_id_fem', sql.Int, race_id)
+                .query('SELECT ISNULL(SUM(nombre_femelles), 0) as total_femelles FROM lot WHERE race_id = @race_id_fem');
+
+            const totalFemelles = femellesResult.recordset[0].total_femelles;
+            const maxPoussins = totalFemelles * capacitePonte;
+
+            if (nouveaux_poussins > maxPoussins) {
+                return res.status(400).json({
+                    error: `Capacité dépassée! Max poussins: ${maxPoussins} (${totalFemelles} femelles × ${capacitePonte} capacité), demandé: ${nouveaux_poussins}`
+                });
+            }
+        }
+
         // Récupérer le poids à S0 pour la race
         const poidsResult = await pool.request()
             .input('race_id2', sql.Int, race_id)
@@ -54,13 +77,18 @@ router.post('/', async (req, res) => {
             ? poidsResult.recordset[0].poids_cumule
             : 0;
 
-        // Récupérer le nom de la race
+        // Récupérer le nom de la race et le ratio mâle/femelle
         const raceResult = await pool.request()
             .input('race_id3', sql.Int, race_id)
-            .query('SELECT nom FROM race WHERE id = @race_id3');
+            .query('SELECT nom, ratio_male_femelle FROM race WHERE id = @race_id3');
         const raceNom = raceResult.recordset[0].nom;
+        const ratioMale = parseFloat(raceResult.recordset[0].ratio_male_femelle || 50) / 100;
 
-        // Créer automatiquement un nouveau lot
+        // Calculer mâles et femelles
+        const nbMales = Math.floor(nouveaux_poussins * ratioMale);
+        const nbFemelles = nouveaux_poussins - nbMales;
+
+        // Créer lot femelles
         const lotResult = await pool.request()
             .input('nom', sql.NVarChar, `Lot-Transfo-${raceNom}-${date_transformation}`)
             .input('date_entree', sql.Date, date_transformation)
@@ -68,30 +96,35 @@ router.post('/', async (req, res) => {
             .input('race_id4', sql.Int, race_id)
             .input('poids_initial', sql.Decimal(10, 2), poidsInitial)
             .input('source', sql.NVarChar, 'transformation')
+            .input('sexe', sql.NVarChar, null)
+            .input('nombre_males', sql.Int, nbMales)
+            .input('nombre_femelles', sql.Int, nbFemelles)
             .query(`
-                INSERT INTO lot (nom, date_entree, nombre, race_id, age_entree_semaine, poids_initial, source)
+                INSERT INTO lot (nom, date_entree, nombre, race_id, age_entree_semaine, poids_initial, source, sexe, nombre_males, nombre_femelles)
                 OUTPUT INSERTED.*
-                VALUES (@nom, @date_entree, @nombre, @race_id4, 0, @poids_initial, @source)
+                VALUES (@nom, @date_entree, @nombre, @race_id4, 0, @poids_initial, @source, @sexe, @nombre_males, @nombre_femelles)
             `);
 
         const lotId = lotResult.recordset[0].id;
 
         // Enregistrer la transformation
+        const oeufs_pourris = oeufs_transformes - nouveaux_poussins;
         const transResult = await pool.request()
             .input('date_transformation', sql.Date, date_transformation)
             .input('race_id5', sql.Int, race_id)
             .input('oeufs_transformes', sql.Int, oeufs_transformes)
             .input('nouveaux_poussins', sql.Int, nouveaux_poussins)
+            .input('oeufs_pourris', sql.Int, oeufs_pourris)
             .input('lot_id', sql.Int, lotId)
             .query(`
-                INSERT INTO transformation (date_transformation, race_id, oeufs_transformes, nouveaux_poussins, lot_id)
+                INSERT INTO transformation (date_transformation, race_id, oeufs_transformes, nouveaux_poussins, oeufs_pourris, lot_id)
                 OUTPUT INSERTED.*
-                VALUES (@date_transformation, @race_id5, @oeufs_transformes, @nouveaux_poussins, @lot_id)
+                VALUES (@date_transformation, @race_id5, @oeufs_transformes, @nouveaux_poussins, @oeufs_pourris, @lot_id)
             `);
 
         res.status(201).json({
             transformation: transResult.recordset[0],
-            lot: lotResult.recordset[0]
+            lots: [lotResult.recordset[0]]
         });
     } catch (err) {
         res.status(500).json({ error: err.message });

@@ -2,14 +2,130 @@ const express = require('express');
 const router = express.Router();
 const { getPool, sql } = require('../config/db');
 
-// GET vue stock avec calculs automatiques
-// Query param: ?date=2026-03-01 (date de consultation)
 router.get('/', async (req, res) => {
     try {
         const pool = await getPool();
         const dateConsultation = req.query.date || new Date().toISOString().split('T')[0];
 
-        // Récupérer tous les lots
+        // ============================================================
+        // ÉTAPE 1 : Transformation automatique des œufs (éclosion)
+        // ============================================================
+        const oeufsATransformerResult = await pool.request()
+            .input('dateConsultation', sql.Date, dateConsultation)
+            .query(`
+                SELECT 
+                    o.id, 
+                    o.date_reception, 
+                    o.race_id, 
+                    o.nombre,
+                    r.nom as race_nom,
+                    ISNULL(r.taux_perte_oeufs, 30) as taux_perte,
+                    ISNULL(r.ratio_male_femelle, 30) as ratio_male,
+                    ISNULL((SELECT nb_jour_eclosion FROM config_prix WHERE race_id = o.race_id), 30) as nb_jour_eclosion,
+                    DATEADD(day, ISNULL((SELECT nb_jour_eclosion FROM config_prix WHERE race_id = o.race_id), 30), o.date_reception) as date_transformation_calc
+                FROM oeuf o
+                JOIN race r ON o.race_id = r.id
+                WHERE o.date_reception <= DATEADD(day, -ISNULL((SELECT nb_jour_eclosion FROM config_prix WHERE race_id = o.race_id), 30), @dateConsultation)
+                ORDER BY o.date_reception
+            `);
+        const oeufsATransformer = oeufsATransformerResult.recordset;
+
+        for (const oeuf of oeufsATransformer) {
+            const dateTransformString = oeuf.date_transformation_calc.toISOString().split('T')[0];
+            const dateReceptionStr = oeuf.date_reception.toISOString().split('T')[0];
+
+            // Vérifier si une transformation existe déjà pour ce jour et cette race
+            const existingTransform = await pool.request()
+                .input('dateTransform', sql.Date, dateTransformString)
+                .input('raceId', sql.Int, parseInt(oeuf.race_id))
+                .query(`
+                    SELECT * FROM transformation 
+                    WHERE race_id = @raceId AND date_transformation = @dateTransform
+                `);
+
+            if (existingTransform.recordset.length === 0) {
+                // Calculer les éclosions
+                const totalOeufs = parseInt(oeuf.nombre);
+                const tauxPerte = parseFloat(oeuf.taux_perte) / 100;
+                const ratioMale = parseFloat(oeuf.ratio_male) / 100;
+
+                const oeufsViables = Math.floor(totalOeufs * (1 - tauxPerte));
+                const oeufsPourtis = totalOeufs - oeufsViables;
+                const malesCount = Math.floor(oeufsViables * ratioMale);
+                const femmesCount = oeufsViables - malesCount;
+
+                // Créer 2 lots séparés : femelles + mâles (selon formule)
+                if (oeufsViables > 0) {
+                    // Récupérer le poids initial depuis config_poids S0
+                    const poidsS0Result = await pool.request()
+                        .input('raceIdPoids', sql.Int, parseInt(oeuf.race_id))
+                        .query(`SELECT ISNULL(SUM(poids_cumule), 0) as poids_s0 FROM config_poids WHERE race_id = @raceIdPoids AND semaine = 0`);
+                    const poidsInit = poidsS0Result.recordset[0].poids_s0 || 0;
+
+                    // Lot femelles
+                    const lotFemelleName = `Lot Femelles ${oeuf.race_nom} du ${dateReceptionStr}`;
+                    const lotFemelleResult = await pool.request()
+                        .input('nomLot', sql.NVarChar, lotFemelleName)
+                        .input('dateEntree', sql.Date, dateTransformString)
+                        .input('nombre', sql.Int, femmesCount)
+                        .input('raceId', sql.Int, parseInt(oeuf.race_id))
+                        .input('ageEntree', sql.Int, 0)
+                        .input('poidsInit', sql.Decimal(10, 2), poidsInit)
+                        .input('source', sql.NVarChar, 'transformation')
+                        .input('sexe', sql.NVarChar, 'femelle')
+                        .input('nombreMales', sql.Int, 0)
+                        .input('nombreFemelles', sql.Int, femmesCount)
+                        .query(`
+                            INSERT INTO lot (nom, date_entree, nombre, race_id, age_entree_semaine, poids_initial, source, sexe, nombre_males, nombre_femelles)
+                            VALUES (@nomLot, @dateEntree, @nombre, @raceId, @ageEntree, @poidsInit, @source, @sexe, @nombreMales, @nombreFemelles);
+                            SELECT @@IDENTITY as id;
+                        `);
+                    const lotFemelleId = lotFemelleResult.recordset[0].id;
+
+                    // Lot mâles (si > 0)
+                    let lotMaleId = null;
+                    if (malesCount > 0) {
+                        const lotMaleName = `Lot Mâles ${oeuf.race_nom} du ${dateReceptionStr}`;
+                        const lotMaleResult = await pool.request()
+                            .input('nomLotM', sql.NVarChar, lotMaleName)
+                            .input('dateEntreeM', sql.Date, dateTransformString)
+                            .input('nombreM', sql.Int, malesCount)
+                            .input('raceIdM', sql.Int, parseInt(oeuf.race_id))
+                            .input('ageEntreeM', sql.Int, 0)
+                            .input('poidsInitM', sql.Decimal(10, 2), poidsInit)
+                            .input('sourceM', sql.NVarChar, 'transformation')
+                            .input('sexeM', sql.NVarChar, 'male')
+                            .input('nombreMalesM', sql.Int, malesCount)
+                            .input('nombreFemellesM', sql.Int, 0)
+                            .query(`
+                                INSERT INTO lot (nom, date_entree, nombre, race_id, age_entree_semaine, poids_initial, source, sexe, nombre_males, nombre_femelles)
+                                VALUES (@nomLotM, @dateEntreeM, @nombreM, @raceIdM, @ageEntreeM, @poidsInitM, @sourceM, @sexeM, @nombreMalesM, @nombreFemellesM);
+                                SELECT @@IDENTITY as id;
+                            `);
+                        lotMaleId = lotMaleResult.recordset[0].id;
+                    }
+
+                    // Enregistrer la transformation (lot_id = lot femelles comme référence principale)
+                    await pool.request()
+                        .input('dateTransformation', sql.Date, dateTransformString)
+                        .input('raceIdTransform', sql.Int, parseInt(oeuf.race_id))
+                        .input('oeufsTransformes', sql.Int, totalOeufs)
+                        .input('nouveauxPoussins', sql.Int, oeufsViables)
+                        .input('lotIdTransform', sql.Int, lotFemelleId)
+                        .input('oeufsPourtis', sql.Int, oeufsPourtis)
+                        .query(`
+                            INSERT INTO transformation
+                            (date_transformation, race_id, oeufs_transformes, nouveaux_poussins, lot_id, oeufs_pourris)
+                            VALUES
+                            (@dateTransformation, @raceIdTransform, @oeufsTransformes, @nouveauxPoussins, @lotIdTransform, @oeufsPourtis)
+                        `);
+                }
+            }
+        }
+
+        // ============================================================
+        // ÉTAPE 2 : Récupérer tous les lots
+        // ============================================================
         const lotsResult = await pool.request()
             .input('dateConsultation', sql.Date, dateConsultation)
             .query(`
@@ -24,15 +140,10 @@ router.get('/', async (req, res) => {
         const stockData = [];
 
         for (const lot of lots) {
-            // Calculer semaines écoulées
-            // Jour d'entrée = S0, dès le lendemain = début S1
             const dateEntree = new Date(lot.date_entree);
             const dateCons = new Date(dateConsultation);
             const diffJours = Math.floor((dateCons - dateEntree) / (24 * 60 * 60 * 1000));
-            const semainesEcoulees = diffJours > 0 ? Math.ceil(diffJours / 7) : 0;
-            const semaineActuelleReel = lot.age_entree_semaine + semainesEcoulees;
 
-            // Récupérer config poids pour la race
             const configResult = await pool.request()
                 .input('race_id_' + lot.id, sql.Int, lot.race_id)
                 .query(`
@@ -43,31 +154,20 @@ router.get('/', async (req, res) => {
                 `);
             const configPoids = configResult.recordset;
 
-            // Construire les poids cumulés réels (somme progressive des gains)
-            // poids_cumule dans la BDD = gain de la semaine, le vrai poids = somme de S0 à SN
             const sortedConfig = [...configPoids].sort((a, b) => a.semaine - b.semaine);
-            const cumulatedWeights = new Map(); // semaine -> poids réel cumulé
+            const cumulatedWeights = new Map();
             let runningSum = 0;
             for (const cp of sortedConfig) {
                 runningSum += parseFloat(cp.poids_cumule);
                 cumulatedWeights.set(cp.semaine, runningSum);
             }
 
-            // Calculer poids moyen actuel
-            let poidsMoyen = lot.poids_initial;
             const maxSemaineConfig = configPoids.length > 0
                 ? Math.max(...configPoids.map(c => c.semaine))
                 : 0;
 
-            // Plafonner la semaine actuelle à la semaine max configurée
-            const semaineActuelle = Math.min(semaineActuelleReel, maxSemaineConfig);
-
-            const lastCumulatedWeight = cumulatedWeights.get(maxSemaineConfig) || 0;
-
-            // Fonction pour obtenir le poids cumulé réel à une semaine donnée
             function getCumulatedWeight(semaine) {
                 if (cumulatedWeights.has(semaine)) return cumulatedWeights.get(semaine);
-                // Chercher la semaine config la plus proche en dessous
                 let best = 0, bestVal = 0;
                 for (const [s, w] of cumulatedWeights) {
                     if (s <= semaine && s >= best) { best = s; bestVal = w; }
@@ -75,29 +175,6 @@ router.get('/', async (req, res) => {
                 return bestVal;
             }
 
-            // Semaine réelle (fractionnelle) depuis l'entrée
-            const fractionalWeeks = diffJours / 7;
-            const semaineReelle = lot.age_entree_semaine + fractionalWeeks;
-
-            let poidsMoyenExact;
-            if (semaineReelle <= maxSemaineConfig) {
-                // Dans la plage config : interpolation linéaire avec poids cumulés
-                const weekLower = Math.min(Math.floor(fractionalWeeks) + lot.age_entree_semaine, maxSemaineConfig);
-                const weekUpper = Math.min(weekLower + 1, maxSemaineConfig);
-                const fractionInWeek = fractionalWeeks - Math.floor(fractionalWeeks);
-                const poidsLower = getCumulatedWeight(weekLower);
-                const poidsUpper = getCumulatedWeight(weekUpper);
-                poidsMoyenExact = poidsLower + (poidsUpper - poidsLower) * fractionInWeek;
-            } else {
-                // Au-delà de la config : plafonner au dernier poids configuré
-                poidsMoyenExact = lastCumulatedWeight;
-            }
-            poidsMoyen = poidsMoyenExact;
-            
-            // Arrondir le poids à 2 décimales pour les calculs financiers
-            const poidsMoyenArrondi = Math.round(poidsMoyenExact * 100) / 100;
-
-            // Récupérer total morts pour ce lot jusqu'à la date de consultation
             const mortsResult = await pool.request()
                 .input('lot_id_' + lot.id, sql.Int, lot.id)
                 .input('date_cons_' + lot.id, sql.Date, dateConsultation)
@@ -109,25 +186,36 @@ router.get('/', async (req, res) => {
             const totalMorts = mortsResult.recordset[0].total_morts;
             const pouletsVivants = lot.nombre - totalMorts;
 
-            // Nourriture journalière par poulet = variation (nourriture hebdo) / 7
-            // S0 = naissance, pas de nourriture
             function getNourritureJourConfig(semaine) {
                 const conf = configPoids.find(c => c.semaine === semaine);
                 if (!conf) return 0;
-                const variation = parseFloat(conf.variation) || 0;
-                return variation / 7;
+                return parseFloat(conf.variation || 0) / 7;
             }
 
-            const currentConfigWeek = diffJours <= 0
-                ? lot.age_entree_semaine
-                : Math.min(Math.ceil(diffJours / 7) + lot.age_entree_semaine, maxSemaineConfig);
-            const nourritureJourParPouletExact = currentConfigWeek === 0 ? 0 : getNourritureJourConfig(currentConfigWeek);
+            // Calcul de la semaine actuelle (pour nourriture)
+            // Formule: diffJours < 0 → age_entree, sinon FLOOR(diffJours/7)+1+age_entree
+            const semainesEcoulees = diffJours >= 0 ? Math.floor(diffJours / 7) + 1 : 0;
+            const currentConfigWeek = Math.min(lot.age_entree_semaine + semainesEcoulees, maxSemaineConfig);
 
-            const nourritureJour = nourritureJourParPouletExact * pouletsVivants;
-            const nourritureSemaine = nourritureJour * 7;
-            const nourritureMois = nourritureJour * 30;
-
-            // Récupérer les mortalités détaillées par date pour calcul jour par jour
+            // Calcul du poids avec interpolation linéaire fractionnaire
+            // Ajouter +1 pour inclure le jour courant
+            const semaineFractionnelle = (diffJours + 1) / 7;
+            const semaineReelle = lot.age_entree_semaine + semaineFractionnelle;
+            
+            let poidsMoyenExact;
+            if (semaineReelle <= maxSemaineConfig) {
+                const semaineBasse = Math.floor(semaineFractionnelle) + lot.age_entree_semaine;
+                const semaineHaute = semaineBasse + 1;
+                const fraction = semaineFractionnelle - Math.floor(semaineFractionnelle);
+                
+                const poidsBasse = getCumulatedWeight(semaineBasse);
+                const poidsHaute = getCumulatedWeight(semaineHaute);
+                
+                poidsMoyenExact = poidsBasse + (poidsHaute - poidsBasse) * fraction;
+            } else {
+                poidsMoyenExact = cumulatedWeights.get(maxSemaineConfig) || 0;
+            }
+            
             const mortalitesDetailResult = await pool.request()
                 .input('lot_mort_detail_' + lot.id, sql.Int, lot.id)
                 .input('date_mort_detail_' + lot.id, sql.Date, dateConsultation)
@@ -139,101 +227,107 @@ router.get('/', async (req, res) => {
                 `);
             const mortalitesDetail = mortalitesDetailResult.recordset;
 
-            // Calculer nourriture totale consommée jour par jour en tenant compte de la mortalité
             let nourritureTotal = 0;
-            for (let j = 1; j <= diffJours; j++) {
-                const weekForDay = Math.min(Math.ceil(j / 7) + lot.age_entree_semaine, maxSemaineConfig);
-                // S0 = pas de nourriture
-                if (weekForDay === 0) continue;
-
-                // Calculer le nombre de poulets vivants ce jour-là
+            
+            // Créer un map des décès par date pour accès efficace
+            const mortsParDate = {};
+            let mortsAccumulés = 0;
+            for (const m of mortalitesDetail) {
+                const dateStr = new Date(m.date_mortalite).toISOString().split('T')[0];
+                mortsParDate[dateStr] = (mortsParDate[dateStr] || 0) + m.nombre;
+            }
+            
+            for (let j = 0; j <= diffJours; j++) {
                 const jourDate = new Date(dateEntree);
                 jourDate.setDate(jourDate.getDate() + j);
-                let mortsAuJour = 0;
-                for (const m of mortalitesDetail) {
-                    if (new Date(m.date_mortalite) <= jourDate) {
-                        mortsAuJour += m.nombre;
-                    }
+                const jourStr = jourDate.toISOString().split('T')[0];
+                
+                // Ajouter les morts de ce jour
+                if (mortsParDate[jourStr]) {
+                    mortsAccumulés += mortsParDate[jourStr];
                 }
-                const vivantsJour = lot.nombre - mortsAuJour;
-
-                const nj = getNourritureJourConfig(weekForDay);
-                nourritureTotal += nj * vivantsJour;
+                
+                const vivantsJour = lot.nombre - mortsAccumulés;
+                // Formule: semaine_du_jour = FLOOR(j / 7) + 1 + age_entree_semaine
+                const weekForDay = Math.min(Math.floor(j / 7) + 1 + lot.age_entree_semaine, maxSemaineConfig);
+                nourritureTotal += getNourritureJourConfig(weekForDay) * vivantsJour;
             }
 
-            // Récupérer config prix
             const prixResult = await pool.request()
                 .input('race_prix_' + lot.id, sql.Int, lot.race_id)
-                .query(`
-                    SELECT * FROM config_prix WHERE race_id = @race_prix_${lot.id}
-                `);
+                .query(`SELECT * FROM config_prix WHERE race_id = @race_prix_${lot.id}`);
             const configPrix = prixResult.recordset.length > 0 ? prixResult.recordset[0] : null;
 
-            // Stock oeufs pour cette race
-            const oeufsStockResult = await pool.request()
-                .input('race_oeufs_' + lot.id, sql.Int, lot.race_id)
-                .query(`
-                    SELECT
-                        ISNULL((SELECT SUM(nombre) FROM oeuf WHERE race_id = @race_oeufs_${lot.id}), 0)
-                        - ISNULL((SELECT SUM(oeufs_transformes) FROM transformation WHERE race_id = @race_oeufs_${lot.id}), 0)
-                        as stock_oeufs
-                `);
-            const stockOeufs = oeufsStockResult.recordset[0].stock_oeufs;
+            let stockOeufs = 0;
+            if (lot.source !== 'transformation') {
+                const oeufsStockResult = await pool.request()
+                    .input('race_oeufs_' + lot.id, sql.Int, lot.race_id)
+                    .input('date_cons_oeufs_' + lot.id, sql.Date, dateConsultation)
+                    .query(`
+                        SELECT ISNULL(SUM(nombre), 0) as stock_oeufs
+                        FROM oeuf o
+                        WHERE o.race_id = @race_oeufs_${lot.id} 
+                            AND o.date_reception > DATEADD(day, -(SELECT ISNULL(nb_jour_eclosion, 30) FROM config_prix WHERE race_id = @race_oeufs_${lot.id}), @date_cons_oeufs_${lot.id}) 
+                            AND o.date_reception <= @date_cons_oeufs_${lot.id}
+                            AND NOT EXISTS (
+                                SELECT 1 FROM transformation t
+                                WHERE t.race_id = o.race_id 
+                                AND DATEADD(day, (SELECT ISNULL(nb_jour_eclosion, 30) FROM config_prix WHERE race_id = @race_oeufs_${lot.id}), o.date_reception) = t.date_transformation
+                                AND t.date_transformation <= @date_cons_oeufs_${lot.id}
+                            )
+                    `);
+                stockOeufs = oeufsStockResult.recordset[0].stock_oeufs;
+            }
 
-            // Poids à l'entrée (utiliser config cumulé si poids_initial du lot est 0)
-            let poidsEntree = lot.poids_initial > 0
-                ? lot.poids_initial
-                : (getCumulatedWeight(lot.age_entree_semaine) || 0);
-
-            // Si achat direct et poids = 0 (poussins), utiliser le premier poids cumulé non-nul
-            if (lot.source !== 'transformation' && poidsEntree === 0 && sortedConfig.length > 0) {
-                const premierPoidsCumule = sortedConfig
-                    .filter(c => parseFloat(c.poids_cumule) > 0)
-                    .map(c => c.semaine)[0];
-                if (premierPoidsCumule !== undefined) {
-                    poidsEntree = getCumulatedWeight(premierPoidsCumule);
+            // Récupérer les données de transformation pour calculer oeufs pourris
+            let oeufsPourtis = 0;
+            if (lot.source === 'transformation') {
+                const transformResult = await pool.request()
+                    .input('lot_id_trans_' + lot.id, sql.Int, lot.id)
+                    .query(`
+                        SELECT oeufs_pourris FROM transformation 
+                        WHERE lot_id = @lot_id_trans_${lot.id}
+                    `);
+                if (transformResult.recordset.length > 0) {
+                    oeufsPourtis = transformResult.recordset[0].oeufs_pourris || 0;
                 }
             }
 
-            // Calculs financiers
-            const prixAchatGramme = configPrix ? parseFloat(configPrix.prix_achat_gramme) : 0;
-
-            // Prix d'achat fixe (coût unique au moment de l'achat, ne change jamais)
-            // Basé sur poids_initial stocké en BDD au moment de la création du lot
-            let prixAchatLot;
-            if (lot.source === 'transformation') {
-                prixAchatLot = 0;
-            } else if (lot.poids_initial > 0) {
-                prixAchatLot = prixAchatGramme * lot.poids_initial * lot.nombre;
-            } else {
-                // Poussins (poids = 0) : prix par unité
-                prixAchatLot = prixAchatGramme * lot.nombre;
-            }
-
-            const valeurVente = configPrix
-                ? pouletsVivants * poidsMoyenArrondi * parseFloat(configPrix.prix_vente_gramme)
-                : 0;
-            const prixNourritureGramme = configPrix ? parseFloat(configPrix.prix_nourriture_gramme || 0) : 0;
-            const coutNourritureJour = nourritureJour * prixNourritureGramme;
-            const coutNourritureSemaine = nourritureSemaine * prixNourritureGramme;
-            const coutNourritureMois = nourritureMois * prixNourritureGramme;
-            const coutNourritureTotal = nourritureTotal * prixNourritureGramme;
-
-            // Chiffre d'affaires = valeur marchande actuelle (snapshot: si on vendait tout aujourd'hui)
+            const prixAchatTete = configPrix ? parseFloat(configPrix.prix_achat_tete) : 0;
+            const prixAchatLot = lot.source === 'transformation' ? 0 : prixAchatTete * lot.nombre;
             const prixVenteGramme = configPrix ? parseFloat(configPrix.prix_vente_gramme) : 0;
-            const ca = pouletsVivants * poidsMoyenArrondi * prixVenteGramme;
+            const valeurVente = pouletsVivants * poidsMoyenExact * prixVenteGramme;
+            const prixNourritureGramme = configPrix ? parseFloat(configPrix.prix_nourriture_gramme || 0) : 0;
+            const coutNourritureTotal = nourritureTotal * prixNourritureGramme;
+            const prixOeuf = configPrix ? parseFloat(configPrix.prix_oeuf) : 0;
 
-            // Dépenses = prix achat + coût nourriture par période
+            // Nourriture snapshot actuel (basé sur la semaine courante)
+            const nourritureJourActuel = getNourritureJourConfig(currentConfigWeek) * pouletsVivants;
+            const nourritureSemaineActuel = nourritureJourActuel * 7;
+            const nourritureMoisActuel = nourritureJourActuel * 30;
+
+            const estimationValeurOeufs = stockOeufs * prixOeuf;
+
+            const coutNourritureJour = nourritureJourActuel * prixNourritureGramme;
+            const coutNourritureSemaine = nourritureSemaineActuel * prixNourritureGramme;
+            const coutNourritureMois = nourritureMoisActuel * prixNourritureGramme;
+
+            // Formule: depenses = prix_achat + cout_nourriture
             const depensesJour = prixAchatLot + coutNourritureJour;
             const depensesSemaine = prixAchatLot + coutNourritureSemaine;
             const depensesMois = prixAchatLot + coutNourritureMois;
             const depensesTotal = prixAchatLot + coutNourritureTotal;
 
-            // Bénéfice = CA (valeur marché) - dépenses totales (prix achat + nourriture)
-            const beneficeJour = ca - depensesJour;
-            const beneficeSemaine = ca - depensesSemaine;
-            const beneficeMois = ca - depensesMois;
-            const beneficeTotal = ca - depensesTotal;
+            // CA = snapshot (valeur marché si on vendait tout aujourd'hui)
+            // Identique pour toutes les périodes
+            const ca = valeurVente;
+            const valeurOeufs = lot.source !== 'transformation' ? estimationValeurOeufs : 0;
+
+            // Bénéfice = CA + valeur_oeufs - dépenses
+            const beneficeJour = ca + valeurOeufs - depensesJour;
+            const beneficeSemaine = ca + valeurOeufs - depensesSemaine;
+            const beneficeMois = ca + valeurOeufs - depensesMois;
+            const beneficeTotal = ca + valeurOeufs - depensesTotal;
 
             stockData.push({
                 lot_id: lot.id,
@@ -241,18 +335,21 @@ router.get('/', async (req, res) => {
                 race_nom: lot.race_nom,
                 source: lot.source,
                 date_entree: lot.date_entree,
+                sexe: lot.sexe,
+                nombre_males: lot.nombre_males,
+                nombre_femelles: lot.nombre_femelles,
                 nombre_initial: lot.nombre,
                 poulets_vivants: pouletsVivants,
                 total_morts: totalMorts,
-                stock_oeufs: stockOeufs,
-                age_entree: `S${lot.age_entree_semaine}`,
-                semaine_actuelle: `S${semaineActuelle}`,
+                age_entree: lot.age_entree_semaine,
+                semaine_actuelle: currentConfigWeek,
                 poids_initial: lot.poids_initial,
-                poids_moyen: poidsMoyen,
-                nourriture_jour_g: Math.round(nourritureJour),
-                nourriture_semaine_g: Math.round(nourritureSemaine),
-                nourriture_mois_g: Math.round(nourritureMois),
-                nourriture_total_g: Math.round(nourritureTotal),
+                poids_moyen: poidsMoyenExact,
+                stock_oeufs: stockOeufs,
+                nourriture_jour_g: nourritureJourActuel,
+                nourriture_semaine_g: nourritureSemaineActuel,
+                nourriture_mois_g: nourritureMoisActuel,
+                nourriture_total_g: nourritureTotal,
                 cout_nourriture_jour: coutNourritureJour,
                 cout_nourriture_semaine: coutNourritureSemaine,
                 cout_nourriture_mois: coutNourritureMois,
@@ -266,13 +363,16 @@ router.get('/', async (req, res) => {
                 ca_jour: ca,
                 ca_semaine: ca,
                 ca_mois: ca,
-                ca_total: ca,
+                ca_total: ca + valeurOeufs,
                 benefice_jour: beneficeJour,
                 benefice_semaine: beneficeSemaine,
                 benefice_mois: beneficeMois,
                 benefice_total: beneficeTotal,
-                estimation_valeur_poulet: pouletsVivants * poidsMoyenArrondi * prixVenteGramme,
-                estimation_valeur_oeufs: stockOeufs * (configPrix ? parseFloat(configPrix.prix_oeuf) : 0)
+                estimation_valeur_poulet: valeurVente,
+                estimation_valeur_oeufs: estimationValeurOeufs,
+                estimation_valeur_oeufs_pourris: oeufsPourtis * prixOeuf,
+                benefice_poulets: valeurVente - depensesTotal,
+                benefice_oeufs: estimationValeurOeufs
             });
         }
 

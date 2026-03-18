@@ -17,8 +17,16 @@ export class ApiService {
     return this.http.get<Race[]>(`${this.baseUrl}/races`);
   }
 
+  getRace(id: number): Observable<Race> {
+    return this.http.get<Race>(`${this.baseUrl}/races/${id}`);
+  }
+
   addRace(data: Partial<Race>): Observable<Race> {
     return this.http.post<Race>(`${this.baseUrl}/races`, data);
+  }
+
+  updateRace(id: number, data: Partial<Race>): Observable<Race> {
+    return this.http.put<Race>(`${this.baseUrl}/races/${id}`, data);
   }
 
   deleteRace(id: number): Observable<void> {
@@ -101,8 +109,8 @@ export class ApiService {
     return this.http.get<Transformation[]>(`${this.baseUrl}/transformation`);
   }
 
-  addTransformation(data: Partial<Transformation>): Observable<{ transformation: Transformation; lot: Lot }> {
-    return this.http.post<{ transformation: Transformation; lot: Lot }>(`${this.baseUrl}/transformation`, data);
+  addTransformation(data: Partial<Transformation>): Observable<{ transformation: Transformation; lots: Lot[] }> {
+    return this.http.post<{ transformation: Transformation; lots: Lot[] }>(`${this.baseUrl}/transformation`, data);
   }
 
   deleteTransformation(id: number): Observable<void> {

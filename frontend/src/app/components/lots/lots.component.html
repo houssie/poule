@@ -2,8 +2,40 @@
   <div class="page-header">
     <h4><i class="bi bi-box-seam"></i>Entrée Poulets</h4>
     <button class="btn btn-primary" (click)="showForm = !showForm">
-      <i class="bi bi-plus-lg"></i><span class="d-none d-sm-inline">Nouveau Lot</span>
+      <i class="bi bi-plus-lg"></i><span class="d-none d-sm-inline ms-1">Nouveau Lot</span>
     </button>
+  </div>
+
+  <!-- Stats résumé -->
+  <div class="row mb-3 stats-row">
+    <div class="col-6 col-md-3">
+      <div class="card stats-card green">
+        <div class="stat-icon"><i class="bi bi-box-seam"></i></div>
+        <div class="stat-value">{{ lotsList.length }}</div>
+        <div class="stat-label">Lots actifs</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card stats-card blue">
+        <div class="stat-icon"><i class="bi bi-people"></i></div>
+        <div class="stat-value">{{ getTotalPoulets() }}</div>
+        <div class="stat-label">Total poulets</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card stats-card orange">
+        <div class="stat-icon"><i class="bi bi-gender-male"></i></div>
+        <div class="stat-value">{{ getTotalMales() }}</div>
+        <div class="stat-label">Total mâles</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card stats-card red">
+        <div class="stat-icon"><i class="bi bi-gender-female"></i></div>
+        <div class="stat-value">{{ getTotalFemelles() }}</div>
+        <div class="stat-label">Total femelles</div>
+      </div>
+    </div>
   </div>
 
   <!-- Formulaire -->
@@ -12,30 +44,80 @@
     <div class="card-body">
       <form (ngSubmit)="add()">
         <div class="row g-3">
-          <div class="col-6 col-md-2">
+          <div class="col-12 col-md-3">
             <label class="form-label">Nom du Lot</label>
-            <input type="text" class="form-control" [(ngModel)]="form.nom" name="nom" required>
+            <input type="text" class="form-control" [(ngModel)]="form.nom" name="nom" placeholder="Ex: Lot Borbonèze 01/03" required>
           </div>
-          <div class="col-6 col-md-2">
+          <div class="col-6 col-md-3">
             <label class="form-label">Date Entrée</label>
             <input type="date" class="form-control" [(ngModel)]="form.date_entree" name="date_entree" required>
           </div>
           <div class="col-6 col-md-2">
-            <label class="form-label">Nombre</label>
-            <input type="number" class="form-control" [(ngModel)]="form.nombre" name="nombre" min="1" required>
-          </div>
-          <div class="col-6 col-md-2">
             <label class="form-label">Race</label>
             <select class="form-select" [(ngModel)]="form.race_id" name="race_id" required>
+              <option value="">Sélectionner...</option>
               <option *ngFor="let r of races" [ngValue]="r.id">{{ r.nom }}</option>
             </select>
           </div>
           <div class="col-6 col-md-2">
             <label class="form-label">Âge (Semaine)</label>
-            <input type="number" class="form-control" [(ngModel)]="form.age_entree_semaine" name="age" min="0" required>
+            <input type="number" class="form-control" [(ngModel)]="form.age_entree_semaine" name="age" min="0" value="0" required>
           </div>
-          <div class="col-6 col-md-2 d-flex align-items-end gap-2">
-            <button type="submit" class="btn btn-success"><i class="bi bi-check-lg"></i></button>
+          <div class="col-6 col-md-2">
+            <label class="form-label">Poids Init. (g)</label>
+            <input type="number" class="form-control" [(ngModel)]="form.poids_initial" name="poids_initial" min="0" step="0.01" value="50" required>
+          </div>
+          <div class="col-6 col-md-2">
+            <label class="form-label">Source</label>
+            <select class="form-select" [(ngModel)]="form.source" name="source" required>
+              <option value="direct">Achat direct</option>
+              <option value="transformation">Éclosion</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row g-3 mt-2">
+          <div class="col-12"><label class="form-label fw-bold">Composition du Lot</label></div>
+          <div class="col-6 col-md-3">
+            <label class="form-label">Nombre Total</label>
+            <input type="number" class="form-control" [(ngModel)]="form.nombre" name="nombre" min="1" placeholder="Total" required>
+          </div>
+          <!-- Afficher les champs mâles/femelles/type UNIQUEMENT pour les transformations (éclosions) -->
+          <div class="col-6 col-md-3" *ngIf="form.source === 'transformation'">
+            <label class="form-label">Mâles</label>
+            <div class="input-group">
+              <span class="input-group-text">♂</span>
+              <input type="number" class="form-control" [(ngModel)]="form.nombre_males" name="nombre_males" min="0" placeholder="Optionnel">
+            </div>
+          </div>
+          <div class="col-6 col-md-3" *ngIf="form.source === 'transformation'">
+            <label class="form-label">Femelles</label>
+            <div class="input-group">
+              <span class="input-group-text">♀</span>
+              <input type="number" class="form-control" [(ngModel)]="form.nombre_femelles" name="nombre_femelles" min="0" placeholder="Optionnel">
+            </div>
+          </div>
+          <div class="col-6 col-md-3" *ngIf="form.source === 'transformation'">
+            <label class="form-label">Type</label>
+            <select class="form-select" [(ngModel)]="form.sexe" name="sexe">
+              <option value="">Mixte (M+F)</option>
+              <option value="mâle">100% Mâles</option>
+              <option value="femelle">100% Femelles</option>
+            </select>
+          </div>
+          <!-- Pour les achats directs, info que c'est 100% femelles -->
+          <div class="col-md-9" *ngIf="form.source === 'direct'">
+            <div class="alert alert-info" style="margin-bottom: 0;">
+              <i class="bi bi-info-circle"></i> <strong>Achat direct = 100% femelles</strong> ({{form.nombre || 0}} ♀)
+            </div>
+          </div>
+        </div>
+
+        <div class="row g-2 mt-3">
+          <div class="col-auto">
+            <button type="submit" class="btn btn-success"><i class="bi bi-check-lg"></i><span class="d-none d-sm-inline ms-1">Créer</span></button>
+          </div>
+          <div class="col-auto">
             <button type="button" class="btn btn-secondary" (click)="showForm = false"><i class="bi bi-x-lg"></i></button>
           </div>
         </div>
@@ -45,14 +127,19 @@
 
   <!-- Tableau -->
   <div class="card">
+    <div class="card-header bg-light d-flex justify-content-between align-items-center">
+      <h6 class="mb-0"><i class="bi bi-table me-2"></i>Liste des Lots</h6>
+      <small class="text-muted">{{ lotsList.length }} lot(s)</small>
+    </div>
     <div class="card-body p-0">
-      <div class="table-responsive">
+      <div class="table-scroll">
         <table class="table table-hover mb-0">
           <thead>
             <tr>
               <th>Lot</th>
               <th>Date</th>
               <th>Nombre</th>
+              <th>Répartition M / F</th>
               <th>Race</th>
               <th>Âge</th>
               <th>Poids Init.</th>
@@ -63,34 +150,73 @@
           <tbody>
             <ng-container *ngFor="let lot of lotsList">
               <tr *ngIf="editing !== lot.id">
-                <td><strong>{{ lot.nom }}</strong></td>
+                <td>
+                  <strong>{{ lot.nom }}</strong>
+                  <br>
+                  <span *ngIf="lot.sexe === 'femelle'" class="badge bg-danger bg-opacity-25 text-danger" style="font-size:0.7rem">Femelles</span>
+                  <span *ngIf="lot.sexe === 'mâle'" class="badge bg-primary bg-opacity-25 text-primary" style="font-size:0.7rem">Mâles</span>
+                  <span *ngIf="!lot.sexe" class="badge bg-success bg-opacity-25 text-success" style="font-size:0.7rem">Mixte</span>
+                </td>
                 <td>{{ lot.date_entree | date:'dd/MM/yyyy':'UTC' }}</td>
-                <td>{{ lot.nombre }}</td>
+                <td><strong class="h6 mb-0">{{ lot.nombre }}</strong></td>
+                <td>
+                  <div *ngIf="(lot.nombre_males || 0) > 0 || (lot.nombre_femelles || 0) > 0">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                      <span class="badge bg-primary" style="min-width:55px">♂ {{ lot.nombre_males || 0 }}</span>
+                      <div class="progress flex-grow-1" style="height:8px">
+                        <div class="progress-bar bg-primary" [style.width.%]="getMalePercent(lot)"></div>
+                        <div class="progress-bar bg-danger" [style.width.%]="100 - getMalePercent(lot)"></div>
+                      </div>
+                      <span class="badge bg-danger" style="min-width:55px">♀ {{ lot.nombre_femelles || 0 }}</span>
+                    </div>
+                    <small class="small-muted">{{ getMalePercent(lot) | number:'1.0-0' }}% M / {{ 100 - getMalePercent(lot) | number:'1.0-0' }}% F</small>
+                  </div>
+                  <span *ngIf="(lot.nombre_males || 0) === 0 && (lot.nombre_femelles || 0) === 0" class="small-muted">-</span>
+                </td>
                 <td><span class="badge bg-primary">{{ lot.race_nom }}</span></td>
-                <td><span class="badge bg-info">S{{ lot.age_entree_semaine }}</span></td>
+                <td><span class="badge bg-info text-dark">S{{ lot.age_entree_semaine }}</span></td>
                 <td>{{ lot.poids_initial }} g</td>
                 <td>
-                  <span class="badge badge-source"
+                  <span class="badge"
                         [ngClass]="{'bg-success': lot.source === 'direct', 'bg-warning text-dark': lot.source === 'transformation'}">
-                    {{ lot.source }}
+                    {{ lot.source === 'direct' ? 'Achat direct' : 'Éclosion' }}
                   </span>
                 </td>
                 <td>
-                  <button class="btn btn-outline-warning btn-sm me-1" (click)="edit(lot)" *ngIf="lot.source !== 'transformation'"><i class="bi bi-pencil"></i></button>
-                  <button class="btn btn-outline-danger btn-sm" (click)="remove(lot.id)" *ngIf="lot.source !== 'transformation'"><i class="bi bi-trash"></i></button>
+                  <button class="btn btn-outline-warning btn-sm me-1" (click)="edit(lot)" *ngIf="lot.source !== 'transformation'" title="Modifier"><i class="bi bi-pencil"></i></button>
+                  <button class="btn btn-outline-danger btn-sm" (click)="remove(lot.id)" *ngIf="lot.source !== 'transformation'" title="Supprimer"><i class="bi bi-trash"></i></button>
                 </td>
               </tr>
               <tr *ngIf="editing === lot.id" class="table-warning">
                 <td><input type="text" class="form-control form-control-sm" [(ngModel)]="editForm.nom"></td>
                 <td><input type="date" class="form-control form-control-sm" [(ngModel)]="editForm.date_entree"></td>
                 <td><input type="number" class="form-control form-control-sm" [(ngModel)]="editForm.nombre" min="1"></td>
+                <td class="small">
+                  <div class="d-flex gap-1">
+                    <div class="input-group input-group-sm">
+                      <span class="input-group-text" style="padding:2px 6px">♂</span>
+                      <input type="number" class="form-control form-control-sm" [(ngModel)]="editForm.nombre_males" min="0" style="max-width:60px;">
+                    </div>
+                    <div class="input-group input-group-sm">
+                      <span class="input-group-text" style="padding:2px 6px">♀</span>
+                      <input type="number" class="form-control form-control-sm" [(ngModel)]="editForm.nombre_femelles" min="0" style="max-width:60px;">
+                    </div>
+                  </div>
+                </td>
                 <td>
                   <select class="form-select form-select-sm" [(ngModel)]="editForm.race_id">
                     <option *ngFor="let r of races" [ngValue]="r.id">{{ r.nom }}</option>
                   </select>
                 </td>
                 <td><input type="number" class="form-control form-control-sm" [(ngModel)]="editForm.age_entree_semaine" min="0"></td>
-                <td colspan="2"></td>
+                <td><input type="number" class="form-control form-control-sm" [(ngModel)]="editForm.poids_initial" min="0" step="0.01"></td>
+                <td>
+                  <select class="form-select form-select-sm" [(ngModel)]="editForm.sexe">
+                    <option value="">Mixte</option>
+                    <option value="mâle">Mâle</option>
+                    <option value="femelle">Femelle</option>
+                  </select>
+                </td>
                 <td>
                   <button class="btn btn-success btn-sm me-1" (click)="saveEdit(lot.id)"><i class="bi bi-check-lg"></i></button>
                   <button class="btn btn-secondary btn-sm" (click)="cancelEdit()"><i class="bi bi-x-lg"></i></button>
@@ -98,7 +224,7 @@
               </tr>
             </ng-container>
             <tr *ngIf="lotsList.length === 0">
-              <td colspan="8" class="empty-state"><i class="bi bi-inbox"></i>Aucun lot enregistré</td>
+              <td colspan="9" class="empty-state"><i class="bi bi-inbox"></i>Aucun lot enregistré</td>
             </tr>
           </tbody>
         </table>
