@@ -296,7 +296,30 @@ router.get('/', async (req, res) => {
             const prixAchatTete = configPrix ? parseFloat(configPrix.prix_achat_tete) : 0;
             const prixAchatLot = lot.source === 'transformation' ? 0 : prixAchatTete * lot.nombre;
             const prixVenteGramme = configPrix ? parseFloat(configPrix.prix_vente_gramme) : 0;
-            const valeurVente = pouletsVivants * poidsMoyenExact * prixVenteGramme;
+            const prixVenteMaleGramme = configPrix ? parseFloat(configPrix.prix_vente_male_gramme || prixVenteGramme) : prixVenteGramme;
+            const prixVenteFemensteGramme = configPrix ? parseFloat(configPrix.prix_vente_femelle_gramme || prixVenteGramme) : prixVenteGramme;
+
+            // Calculer les nombres vivants par sexe
+            // Si le lot a des nombres males/femelles définis, les utiliser
+            // Sinon, tous les poulets utilisent le prix standard
+            const hasSexeInfo = (lot.nombre_males > 0 || lot.nombre_femelles > 0);
+            let nombreMalesVivants = 0;
+            let nombreFemellsVivants = 0;
+            let valeurVenteMales = 0;
+            let valeurVenteFemelles = 0;
+            let valeurVente = 0;
+
+            if (hasSexeInfo) {
+                nombreMalesVivants = Math.floor((lot.nombre_males / lot.nombre) * pouletsVivants) || 0;
+                nombreFemellsVivants = pouletsVivants - nombreMalesVivants;
+                valeurVenteMales = nombreMalesVivants * poidsMoyenExact * prixVenteMaleGramme;
+                valeurVenteFemelles = nombreFemellsVivants * poidsMoyenExact * prixVenteFemensteGramme;
+                valeurVente = valeurVenteMales + valeurVenteFemelles;
+            } else {
+                // Pas d'info sexe, utiliser le prix standard pour tous
+                valeurVente = pouletsVivants * poidsMoyenExact * prixVenteGramme;
+            }
+            
             const prixNourritureGramme = configPrix ? parseFloat(configPrix.prix_nourriture_gramme || 0) : 0;
             const coutNourritureTotal = nourritureTotal * prixNourritureGramme;
             const prixOeuf = configPrix ? parseFloat(configPrix.prix_oeuf) : 0;
@@ -323,11 +346,11 @@ router.get('/', async (req, res) => {
             const ca = valeurVente;
             const valeurOeufs = lot.source !== 'transformation' ? estimationValeurOeufs : 0;
 
-            // Bénéfice = CA + valeur_oeufs - dépenses
-            const beneficeJour = ca + valeurOeufs - depensesJour;
-            const beneficeSemaine = ca + valeurOeufs - depensesSemaine;
-            const beneficeMois = ca + valeurOeufs - depensesMois;
-            const beneficeTotal = ca + valeurOeufs - depensesTotal;
+            // Bénéfice = CA - dépenses (coût nourriture seulement pour jour/semaine/mois, total inclut achat)
+            const beneficeJour = ca - coutNourritureJour;
+            const beneficeSemaine = ca - coutNourritureSemaine;
+            const beneficeMois = ca - coutNourritureMois;
+            const beneficeTotal = ca - depensesTotal;
 
             stockData.push({
                 lot_id: lot.id,
@@ -338,6 +361,8 @@ router.get('/', async (req, res) => {
                 sexe: lot.sexe,
                 nombre_males: lot.nombre_males,
                 nombre_femelles: lot.nombre_femelles,
+                nombre_males_vivants: nombreMalesVivants,
+                nombre_femelles_vivants: nombreFemellsVivants,
                 nombre_initial: lot.nombre,
                 poulets_vivants: pouletsVivants,
                 total_morts: totalMorts,
@@ -355,6 +380,10 @@ router.get('/', async (req, res) => {
                 cout_nourriture_mois: coutNourritureMois,
                 cout_nourriture_total: coutNourritureTotal,
                 prix_achat_lot: prixAchatLot,
+                prix_vente_male_gramme: prixVenteMaleGramme,
+                prix_vente_femelle_gramme: prixVenteFemensteGramme,
+                valeur_vente_males: valeurVenteMales,
+                valeur_vente_femelles: valeurVenteFemelles,
                 depenses_jour: depensesJour,
                 depenses_semaine: depensesSemaine,
                 depenses_mois: depensesMois,
